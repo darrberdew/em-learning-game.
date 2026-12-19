@@ -1915,6 +1915,7 @@ function speakCountingNumber(number){
   try {
     const player = new Audio(countingAudioSources[word]);
     player.preload = "auto";
+    player.playbackRate = 0.65; // 30% faster than the previous 0.5 speed.
     activeCountingPlayers.add(player);
     const release = () => activeCountingPlayers.delete(player);
     player.addEventListener("ended", release, {once:true});
@@ -2016,6 +2017,7 @@ function showCountingRound(){
   objectsHolder.innerHTML = "";
   objectsHolder.setAttribute("aria-label",`${quantity} ${name}. Tap each picture to hear the count.`);
   tappedObjectCount = 0;
+  let nextSpokenCount = 1;
   stopCountingSpeech();
   for(let i=0;i<quantity;i++){
     const objectButton = document.createElement("button");
@@ -2024,11 +2026,18 @@ function showCountingRound(){
     objectButton.textContent = emoji;
     objectButton.setAttribute("aria-label",`Tap ${name} ${i+1}`);
     objectButton.addEventListener("click",()=>{
-      // Every picture keeps its own number: tapping it again repeats that same number.
-      const assignedNumber = i + 1;
+      // Count in the order the child taps, not by the picture's position.
+      // A newly tapped picture receives the next count; tapping it again
+      // repeats its original count without advancing the sequence.
+      if(!objectButton.dataset.spokenCount){
+        if(nextSpokenCount > quantity) return;
+        objectButton.dataset.spokenCount = String(nextSpokenCount);
+        nextSpokenCount++;
+      }
+      const assignedNumber = Number(objectButton.dataset.spokenCount);
       tappedObjectCount = Math.max(tappedObjectCount, assignedNumber);
       objectButton.classList.add("counted");
-      objectButton.setAttribute("aria-label",`${name} ${assignedNumber}, tap to hear number ${assignedNumber} again`);
+      objectButton.setAttribute("aria-label",`${name}, counted as ${assignedNumber}; tap to hear ${assignedNumber} again`);
       speakCountingNumber(assignedNumber);
     });
     objectsHolder.appendChild(objectButton);
@@ -2037,15 +2046,20 @@ function showCountingRound(){
   document.getElementById("countingFeedback").textContent = "Count them carefully! 👀";
   const choices = new Set([quantity]);
   while(choices.size < 3) choices.add(Math.floor(Math.random()*6)+1);
-  const shuffledChoices = [...choices].sort(()=>Math.random()-.5);
+  // Keep the three answer choices in numerical ascending order for early numeracy.
+  const orderedChoices = [...choices].sort((a,b)=>a-b);
   const holder = document.getElementById("numberChoices");
   holder.innerHTML = "";
-  shuffledChoices.forEach(number=>{
+  orderedChoices.forEach(number=>{
     const button = document.createElement("button");
     button.type = "button";
     button.textContent = number;
-    button.setAttribute("aria-label",`Choose ${number}`);
-    button.addEventListener("click",()=>checkCountingAnswer(number,quantity));
+    button.setAttribute("aria-label",`Hear and choose ${number}`);
+    button.addEventListener("click",()=>{
+      // Say the numeral whenever it is tapped, whether the answer is right or wrong.
+      speakCountingNumber(number);
+      checkCountingAnswer(number,quantity);
+    });
     holder.appendChild(button);
   });
 }
@@ -2138,6 +2152,7 @@ function playAnimalSound(id){
   }
   currentAnimalAudio=new Audio(animal.soundUrl);
   currentAnimalAudio.preload="auto";
+  currentAnimalAudio.playbackRate=0.65; // 30% faster than the previous 0.5 speed.
   currentAnimalAudio.volume=0.9;
   currentAnimalAudio.play().catch(()=>{
     document.getElementById("animalFeedback").textContent="Sound couldn't load. Please check your internet connection and try again.";
