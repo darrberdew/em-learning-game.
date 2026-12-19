@@ -2034,7 +2034,7 @@ function showCountingRound(){
       const assignedNumber = i + 1;
       tappedObjectCount = Math.max(tappedObjectCount, assignedNumber);
       objectButton.classList.add("counted");
-      objectButton.setAttribute("aria-label",`${name} ${assignedNumber}, tap to hear ${spokenNumbers[assignedNumber-1]} again`);
+      objectButton.setAttribute("aria-label",`${name} ${assignedNumber}, tap to hear number ${assignedNumber} again`);
       speakCountingNumber(assignedNumber);
     });
     objectsHolder.appendChild(objectButton);
