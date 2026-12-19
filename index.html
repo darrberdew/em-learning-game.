@@ -1895,56 +1895,89 @@ document.getElementById("restart").addEventListener("click",makeGame);
 
 
 // Tap each picture to hear its assigned number.
+// Keep the speech engine awake on iPad Safari and Android Chrome. In particular,
+// avoid calling speechSynthesis.cancel() before every word: on some mobile
+// browsers that can leave the speech engine silent until the page is reloaded.
 let tappedObjectCount = 0;
 const spokenNumbers = ["one","two","three","four","five","six"];
 let preferredCountingVoice = null;
+let countingSpeechQueue = [];
+let countingSpeechBusy = false;
 
 function chooseCountingVoice(){
   if(!("speechSynthesis" in window)) return;
-  const voices = window.speechSynthesis.getVoices();
-  if(!voices.length) return;
-
-  // Prefer a higher-quality English voice when the device provides one.
-  // Voice names differ across iOS, Android, and desktop browsers.
+  const voices = window.speechSynthesis.getVoices() || [];
+  const englishVoices = voices.filter(v => /^en([_-]|$)/i.test(v.lang || ""));
   const preferredNames = [
     "serena", "karen", "moira", "samantha", "ava", "zoe",
     "google uk english female", "google us english", "daniel"
   ];
-  const englishVoices = voices.filter(v => /^en(-|_)/i.test(v.lang));
   for(const name of preferredNames){
-    const match = englishVoices.find(v => v.name.toLowerCase().includes(name));
+    const match = englishVoices.find(v => (v.name || "").toLowerCase().includes(name));
     if(match){ preferredCountingVoice = match; return; }
   }
   preferredCountingVoice =
-    englishVoices.find(v => /en-GB|en-AU/i.test(v.lang)) ||
-    englishVoices.find(v => /en-US/i.test(v.lang)) ||
+    englishVoices.find(v => /en[-_]GB|en[-_]AU/i.test(v.lang)) ||
+    englishVoices.find(v => /en[-_]US/i.test(v.lang)) ||
     englishVoices[0] || null;
 }
 if("speechSynthesis" in window){
   chooseCountingVoice();
   window.speechSynthesis.addEventListener?.("voiceschanged", chooseCountingVoice);
+  // Some mobile browsers populate their voice list only after page load.
+  window.addEventListener("pageshow", chooseCountingVoice);
 }
-function speakCountingNumber(number){
-  if(!("speechSynthesis" in window) || !("SpeechSynthesisUtterance" in window)) return;
-  window.speechSynthesis.cancel();
 
-  // A little vocal variety gives each number a more playful, encouraging feel.
-  // The number stays the same each time its own picture is tapped.
+function playNextCountingSpeech(){
+  if(countingSpeechBusy || !countingSpeechQueue.length) return;
+  if(!("speechSynthesis" in window) || !("SpeechSynthesisUtterance" in window)) return;
+
+  const number = countingSpeechQueue.shift();
   const pitches = [1.18, 1.30, 1.12, 1.34, 1.20, 1.38];
   const rates = [0.94, 1.00, 0.92, 1.03, 0.96, 1.05];
   const utterance = new SpeechSynthesisUtterance(
     spokenNumbers[number-1].charAt(0).toUpperCase() + spokenNumbers[number-1].slice(1) + "!"
   );
-  if(preferredCountingVoice){
-    utterance.voice = preferredCountingVoice;
-    utterance.lang = preferredCountingVoice.lang;
-  }else{
-    utterance.lang = "en-GB";
-  }
+  utterance.lang = preferredCountingVoice?.lang || "en-GB";
+  if(preferredCountingVoice) utterance.voice = preferredCountingVoice;
   utterance.rate = rates[(number-1) % rates.length];
   utterance.pitch = pitches[(number-1) % pitches.length];
   utterance.volume = 1;
-  window.speechSynthesis.speak(utterance);
+
+  countingSpeechBusy = true;
+  const finish = () => {
+    countingSpeechBusy = false;
+    playNextCountingSpeech();
+  };
+  utterance.onend = finish;
+  utterance.onerror = finish;
+
+  try{
+    // resume() is important on mobile browsers after the speech engine has
+    // been paused by the operating system or a previous screen transition.
+    window.speechSynthesis.resume();
+    window.speechSynthesis.speak(utterance);
+  }catch(error){
+    finish();
+  }
+}
+function speakCountingNumber(number){
+  if(!("speechSynthesis" in window) || !("SpeechSynthesisUtterance" in window)) return;
+  if(!Number.isInteger(number) || number < 1 || number > spokenNumbers.length) return;
+  // A tap is a user gesture, so speech is started directly from that gesture.
+  // Keep taps in order instead of cancelling the mobile speech engine.
+  countingSpeechQueue.push(number);
+  playNextCountingSpeech();
+}
+function stopCountingSpeech(){
+  countingSpeechQueue = [];
+  countingSpeechBusy = false;
+  if("speechSynthesis" in window){
+    try{
+      window.speechSynthesis.cancel();
+      window.speechSynthesis.resume();
+    }catch(error){}
+  }
 }
 // Counting game question bank: a fresh set of six picture-counting questions
 // is selected for each play session, with quantities 1 through 6 in random order.
